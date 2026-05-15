@@ -2,188 +2,125 @@
 
 # Codex Proxy
 
-### 🚀 Let Codex CLI use ANY LLM — cost down 30-50x
+### 用任意大模型跑 Codex CLI，成本直降 30-50x
 
-**让 Codex CLI 用任意大模型，成本直降 30-50 倍**
-
-[![Node.js](https://img.shields.io/badge/Node.js-18+-green)](https://nodejs.org)
-[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
-[![No Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)]()
+Zero dependencies · Pure Node.js · One file
 
 ---
 
-**DeepSeek · 智谱 GLM · Qwen · NVIDIA NIM · Ollama · vLLM · 任何 OpenAI 兼容 API**
+**DeepSeek · GLM · Qwen · NVIDIA NIM · Ollama · 任何 OpenAI 兼容 API**
 
 </div>
 
 ---
 
-## 💡 一句话
+## 它干嘛的
 
-Codex CLI 只认 Responses API，其他模型只认 Chat Completions API —— 这个 proxy 帮你实时翻译，零配置即用。
+Codex CLI 只说 Responses API，其他模型只说 Chat Completions API。这个 proxy 是个翻译器，让它们能对话。
 
-## 💰 省多少
+## 为什么要用这个
 
-| 模型 | 每百万 token | 相比官方 |
-|------|-------------|---------|
-| GPT-5.5（OpenAI 官方） | $15-30 | 基准 |
-| **DeepSeek V4 Pro** | ¥2-4（~$0.3-0.6） | **便宜 30-50x** |
-| **GLM-5.1（NVIDIA NIM 免费）** | $0 | **免费** |
-| **Qwen3-Coder（NIM 免费）** | $0 | **免费** |
-| **本地 Ollama** | $0 | **免费** |
+Codex 自带 `wire_api = "chat"` 支持已经被移除了（v0.130+）。直连第三方 API？不行。其他翻译代理？大多是 Python/Flask 单文件，没有消息压缩、没有工具过滤、没有容错。
 
-> 🔑 核心功能不受影响：Codex 的工具调用、沙盒、上下文管理都在客户端，proxy 只做协议翻译。
+这个 proxy 是**生产级的翻译层**——在 Codex 和上游模型之间处理所有边界情况：
 
-## ✨ 为什么选这个
+- **长上下文自动压缩** — Codex 初始化会塞 200KB+ 的 system prompt（AGENTS.md + 项目文件），小模型和免费 API 直接超时。Proxy 自动裁剪到 token 预算内。
+- **弱模型工具过滤** — 小参数模型用不好 `apply_patch`、`spawn_agent` 这些重工具，Proxy 自动移除，让它专注 read/write/exec。
+- **模型降级** — 主模型 5xx/429？自动切到 fallback 模型继续跑。
+- **HTTP 代理隧道** — 中国大陆用户设 `PROXY_OUTBOUND`，走 CONNECT 隧道连上游，不需要系统级代理。
+- **零依赖** — 一个 `proxy.js` 文件，570 行，纯 Node.js 原生模块，没有 npm install。
 
-| 特性 | 本项目 | 其他 proxy |
-|------|--------|-----------|
-| 协议翻译 Responses ↔ Chat | ✅ | ✅ |
-| 流式 SSE 双向翻译 | ✅ | ✅ |
-| Tool calls 完整支持 | ✅ | ✅ |
-| Reasoning/thinking 链保留 | ✅ | 部分 |
-| **消息压缩（长上下文自动裁剪）** | ✅ | ❌ |
-| **工具过滤（弱模型去掉重工具）** | ✅ | ❌ |
-| **模型自动降级（fallback）** | ✅ | ❌ |
-| **模型能力探测（thinking/tools）** | ✅ | ❌ |
-| **HTTP 代理隧道（中国大陆可用）** | ✅ | ❌ |
-| **请求体大小保护** | ✅ | ❌ |
-| 零依赖（纯 Node.js） | ✅ | 需 Flask/requests |
-| Docker 支持 | ✅ | ❌ |
+## 省多少
 
-## 🚀 快速开始
+| 模型 | 每百万 token | vs 官方 |
+|------|-------------|--------|
+| GPT-5.5 官方 | $15-30 | 基准 |
+| DeepSeek V4 Pro | ~$0.5 | 30-50x |
+| NVIDIA NIM (GLM-5.1 等) | **免费** | ∞ |
+| 本地 Ollama | **免费** | ∞ |
 
-### 1. 克隆
+> Codex 的工具调用、沙盒、上下文管理都在客户端，proxy 只做协议翻译，不影响功能。
+
+## 30 秒上手
 
 ```bash
 git clone https://github.com/chenyuan19920509-alt/codex-proxy.git
 cd codex-proxy
-```
-
-### 2. 配置
-
-```bash
-cp .env.example .env
-# 编辑 .env，填入你的 API Key 和上游地址
-```
-
-或者一键安装：
-
-```bash
-./scripts/install.sh
-```
-
-### 3. 启动代理
-
-```bash
-# 方式 A：脚本启动（推荐）
-./scripts/proxy-ctl start
-
-# 方式 B：直接启动
+cp .env.example .env   # 编辑填你的 key
 node proxy.js
-
-# 方式 C：Docker
-docker build -t codex-proxy . && docker run -p 4446:4446 --env-file .env codex-proxy
 ```
 
-### 4. 配置 Codex
-
-编辑 `~/.codex/config.toml`（或 `$CODEX_HOME/config.toml`）：
+然后配 Codex：
 
 ```toml
+# ~/.codex/config.toml
 model_provider = "custom"
 model = "deepseek-v4-pro"
 
 [model_providers.custom]
-name = "DeepSeek via codex-proxy"
 base_url = "http://127.0.0.1:4446/v1"
 env_key = "DEEPSEEK_API_KEY"
 wire_api = "responses"
 requires_openai_auth = true
 ```
 
-### 5. 开用
-
 ```bash
 codex
 ```
 
-## 🔧 常用上游配置
+## 常用上游
 
-### DeepSeek
-
+**DeepSeek：**
 ```bash
-# .env
-PROXY_UPSTREAM=https://api.deepseek.com
-PROXY_API_KEY=sk-your-deepseek-key
-PROXY_MODEL=deepseek-v4-pro
+PROXY_UPSTREAM=https://api.deepseek.com  PROXY_API_KEY=sk-xxx  PROXY_MODEL=deepseek-v4-pro  node proxy.js
 ```
 
-### 智谱 GLM（BigModel）
-
+**NVIDIA NIM（免费）：**
 ```bash
-PROXY_UPSTREAM=https://open.bigmodel.cn/api/paas/v4
-PROXY_API_KEY=your-glm-key
-PROXY_MODEL=glm-4-plus
+PROXY_UPSTREAM=https://integrate.api.nvidia.com/v1  PROXY_API_KEY=nvapi-xxx  PROXY_MODEL=z-ai/glm-5.1  node proxy.js
 ```
 
-### NVIDIA NIM（免费！）
-
+**Ollama 本地：**
 ```bash
-PROXY_UPSTREAM=https://integrate.api.nvidia.com/v1
-PROXY_API_KEY=nvapi-your-key
-PROXY_MODEL=z-ai/glm-5.1
+PROXY_UPSTREAM=http://localhost:11434/v1  PROXY_API_KEY=ollama  PROXY_MODEL=qwen3:32b  node proxy.js
 ```
 
-### 本地 Ollama
-
+**中国大陆加代理：**
 ```bash
-PROXY_UPSTREAM=http://localhost:11434/v1
-PROXY_API_KEY=ollama
-PROXY_MODEL=qwen3:32b
+PROXY_OUTBOUND=http://127.0.0.1:7897  node proxy.js
 ```
 
-### 中国大陆需要代理？
+## 配置
 
-```bash
-PROXY_OUTBOUND=http://127.0.0.1:7897
-```
-
-Proxy 会通过 HTTP CONNECT 隧道连接上游，无需系统级代理。
-
-## 📖 配置参考
-
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
+| 变量 | 说明 | 默认 |
+|------|------|------|
 | `PROXY_PORT` | 监听端口 | `4446` |
 | `PROXY_UPSTREAM` | 上游 API 地址 | 必填 |
-| `PROXY_API_KEY` | 上游 API Key | 必填 |
-| `PROXY_MODEL` | 模型标识 | 必填 |
-| `PROXY_MAX_BODY_TOKENS` | 最大 token 预算 | `262144` |
-| `PROXY_OUTBOUND` | 出站 HTTP 代理 | 空（直连） |
-| `PROXY_CONCURRENT` | 最大并发请求数 | `6` |
+| `PROXY_API_KEY` | 上游 Key | 必填 |
+| `PROXY_MODEL` | 模型名 | 必填 |
+| `PROXY_MAX_BODY_TOKENS` | Token 预算（控制压缩） | `262144` |
+| `PROXY_OUTBOUND` | 出站代理 | 空 |
+| `PROXY_FALLBACK` | 降级模型列表 | 空 |
 | `REMOVE_TOOLS` | 强制移除的工具 | `apply_patch,spawn_agent,...` |
-| `PROXY_FALLBACK` | 降级模型（逗号分隔） | 空 |
 
-**优先级**：环境变量 > `~/.config/codex-proxy/config` > `.env` > 代码默认值
+优先级：环境变量 > `~/.config/codex-proxy/config` > `.env` > 默认值
 
-## 🛠️ 核心功能详解
+## 核心机制
 
 ### 消息压缩
 
-Codex 会把 AGENTS.md、项目文件等塞进 system prompt，导致请求体动辄 200KB+。
-Proxy 根据 `PROXY_MAX_BODY_TOKENS` 自动：
-- 裁剪过长的 instructions
-- 保留最近 6 条对话，丢弃更早的
-- 始终保留 system 消息和 tool 消息
+`PROXY_MAX_BODY_TOKENS` 控制总 token 预算。超出时：
+1. 裁剪 system prompt（instructions）到 `(MAX - 5000) * 4` 字符
+2. 保留最近 6 条非 system 消息，丢弃更早的
+3. 始终保留 tool 消息
+
+设 `PROXY_MAX_BODY_TOKENS=32000` 可适配免费 API 的上下文限制。
 
 ### 工具过滤
 
-弱模型（如免费模型、小参数模型）经常无法正确使用 Codex 的全部工具。
-Proxy 自动：
-- 始终移除 `apply_patch`（弱模型格式差，用 read/write 更可靠）
-- 当 `MAX_BODY_TOKENS < 16000` 时，自动移除 agent 管理工具（spawn_agent 等）
-- 可通过 `REMOVE_TOOLS` 自定义黑名单
+- `apply_patch` 始终移除（弱模型格式差，用 read/write 更可靠）
+- `MAX_BODY_TOKENS < 16000` 时自动移除 agent 管理工具
+- `REMOVE_TOOLS` 可自定义黑名单
 
 ### 模型降级
 
@@ -191,90 +128,61 @@ Proxy 自动：
 PROXY_FALLBACK=deepseek-v4-flash,qwen3:14b
 ```
 
-主模型 5xx/429 时，自动切换到备选模型，无需重启。
+主模型挂了自动切备选，不中断任务。
 
-### 模型探测
+### 代理隧道
 
-启动时自动探测上游模型的 `reasoning_content` 和 `tool_calls` 能力，
-据此调整协议翻译策略。`/health` 端点可查看探测结果。
+设 `PROXY_OUTBOUND=http://host:port`，proxy 通过 HTTP CONNECT 建 TLS 隧道。不依赖系统代理设置，也不需要 `HTTPS_PROXY` 环境变量。
 
-### HTTP 代理隧道
+## 常见问题
 
-设置 `PROXY_OUTBOUND=http://host:port` 后，proxy 会通过 HTTP CONNECT
-建立 TLS 隧道，不需要系统级代理设置。中国大陆用户必备。
+**Codex 报 `wire_api = "chat" is no longer supported`**
+→ v0.130+ 只认 responses。必须用 proxy 翻译。
 
-## 🐛 踩坑指南
-
-<details>
-<summary><b>⚠️ Codex 报 <code>wire_api = "chat" is no longer supported</code></b></summary>
-
-Codex v0.130+ 强制要求 `wire_api = "responses"`。必须通过本 proxy 做协议翻译，不能直连 Chat Completions API。
-
-</details>
-
-<details>
-<summary><b>⚠️ Codex 报 <code>Model metadata not found</code></b></summary>
-
-在 `config.toml` 加模型元数据：
-
+**Codex 报 `Model metadata not found`**
+→ config.toml 加：
 ```toml
-[model_metadata."deepseek-v4-pro"]
+[model_metadata."your-model"]
 context_length = 131072
 can_stream = true
 supports_tools = true
-supports_vision = false
 ```
 
-</details>
+**大请求超时**
+→ 降 `PROXY_MAX_BODY_TOKENS=32000` 触发自动压缩。
 
-<details>
-<summary><b>⚠️ 大请求超时 / ETIMEDOUT</b></summary>
+**回复 "Ready." 而非真实内容**
+→ 更新 proxy.js 到最新版（已修 Responses API 字符串 input bug）。
 
-Codex 初始化时可能发 200KB+ 的请求。降低 `PROXY_MAX_BODY_TOKENS` 可触发自动裁剪：
+## 一键安装
 
 ```bash
-PROXY_MAX_BODY_TOKENS=32000
+./scripts/install.sh
 ```
 
-</details>
+管理命令：
+```bash
+./scripts/proxy-ctl start|stop|restart|status|health|log
+```
 
-<details>
-<summary><b>⚠️ 中国大陆连不上上游</b></summary>
-
-设 `PROXY_OUTBOUND` 指向你的本地代理（Clash/V2Ray 等）：
+## Docker
 
 ```bash
-PROXY_OUTBOUND=http://127.0.0.1:7897
+docker build -t codex-proxy .
+docker run -p 4446:4446 --env-file .env codex-proxy
 ```
 
-</details>
-
-<details>
-<summary><b>⚠️ Codex 收到 "Ready." 而非真实回复</b></summary>
-
-确保 proxy.js 版本 >= 2026-05-15，此版本修复了 Responses API 字符串 input 被误判为空请求的 bug。
-
-</details>
-
-## 📁 项目结构
+## 文件结构
 
 ```
-codex-proxy/
-├── proxy.js              # 代理主程序（零依赖，纯 Node.js）
-├── scripts/
-│   ├── install.sh        # 一键安装脚本
-│   └── proxy-ctl         # 启动/停止/重启/状态/日志
-├── models/
-│   └── template.conf     # 配置模板
-├── Dockerfile            # Docker 容器
-├── .env.example          # 环境变量模板
-└── README.md
+proxy.js              # 代理主程序（零依赖）
+scripts/install.sh    # 一键安装
+scripts/proxy-ctl     # 进程管理
+models/template.conf  # 配置模板
+Dockerfile            # 容器镜像
+.env.example          # 环境变量模板
 ```
 
-## 🤝 贡献
-
-欢迎 PR、Issue、讨论！
-
-## 📄 许可证
+## 许可证
 
 MIT
